@@ -5,7 +5,8 @@ import {
   contentMeta,
   listContent,
   briefText,
-  readContent
+  readContent,
+  renderDocuments
 } from "../src/content.js";
 import { instructions } from "../src/mcp.js";
 
@@ -112,6 +113,49 @@ test("brief omits empty kinds but still returns every readable document", async 
   assert.equal(result.ok, true);
   assert.match(result.content, /reference\/languages\/php\.md/);
   assert.doesNotMatch(result.content, /### skills/);
+});
+
+test("brief loads the documents the entry names, and their mentions", async () => {
+  const e = env();
+  await e.CONTENT.put(
+    "AGENTS.md",
+    "# Working with me\n\nAlways follow @skills/voice.md. Coding rules live in `reference/languages/php.md`.\n"
+  );
+  await e.CONTENT.put("skills/voice.md", "---\nname: voice\ndescription: How to write as Zac\n---\n\n# Voice\n\nSee @skills/writing.md.\n");
+  const entry = await e.CONTENT.get("AGENTS.md").then(o => o.text());
+  const voice = await e.CONTENT.get("skills/voice.md").then(o => o.text());
+
+  const result = await briefText(e);
+
+  assert.ok(result.content.startsWith(entry));
+  assert.match(result.content, /## Loaded documents/);
+  assert.match(result.content, /<document id="skills\/writing\.md" kind="skills" included_by="skills\/voice\.md">/);
+  assert.doesNotMatch(result.content, /Returned \d+ document/);
+  assert.ok(result.content.includes(`<document id="skills/voice.md" kind="skills" included_by="AGENTS.md">\n${voice}</document>`));
+  assert.match(result.content, /skills\/voice\.md` — Voice — How to write as Zac \(loaded below\)/);
+  // A path in inline code is a pointer, not an include.
+  assert.doesNotMatch(result.content, /<document id="reference\/languages\/php\.md"/);
+  assert.doesNotMatch(result.content, /php\.md` — PHP — PHP style and tooling \(loaded below\)/);
+  // The catalogue still comes before the loaded documents.
+  assert.ok(result.content.indexOf("## Available documents") < result.content.indexOf("## Loaded documents"));
+});
+
+test("brief has no loaded section when the entry names no documents", async () => {
+  const result = await briefText(env());
+  assert.doesNotMatch(result.content, /## Loaded documents/);
+  assert.doesNotMatch(result.content, /loaded below/);
+});
+
+test("brief reports an entry mention that does not exist", async () => {
+  const e = env();
+  await e.CONTENT.put("AGENTS.md", "# Working with me\n\nFollow @skills/absent.md.\n");
+
+  const result = await briefText(e);
+
+  assert.equal(result.ok, true);
+  assert.ok(result.content.endsWith(
+    '## Loaded documents\n\n<document id="skills/absent.md" included_by="AGENTS.md" error="no document matched that id"/>'
+  ));
 });
 
 test("listing only includes Markdown under reference and skills", async () => {
@@ -265,6 +309,39 @@ test("read still accepts a single id and rejects an empty or oversized request",
   assert.deepEqual((await readContent(e, { id: "skills/voice.md" })).documents.map(d => d.id), ["skills/voice.md"]);
   assert.equal((await readContent(e, {})).ok, false);
   assert.equal((await readContent(e, { ids: Array.from({ length: 51 }, () => "skills/voice.md") })).ok, false);
+});
+
+test("read results render each document as stored, in its own block", async () => {
+  const e = env();
+  await e.CONTENT.put("skills/deep.md", "# Deep\n\nRead @reference/principles/code-design.md first.");
+  const design = await e.CONTENT.get("reference/principles/code-design.md").then(o => o.text());
+
+  const found = await readContent(e, { ids: ["skills/deep.md", "skills/absent.md", 'bad "id"\nwith a newline'] });
+  const text = renderDocuments(found.documents);
+
+  assert.equal(text, [
+    '<document id="skills/deep.md" kind="skills">',
+    "# Deep\n\nRead @reference/principles/code-design.md first.",
+    "</document>",
+    "",
+    '<document id="skills/absent.md" error="no document matched that id"/>',
+    "",
+    `<document id="bad 'id' with a newline" error="id must be a reference/ or skills/ Markdown path"/>`,
+    "",
+    '<document id="reference/principles/code-design.md" kind="reference" included_by="skills/deep.md">',
+    design.slice(0, -1),
+    "</document>"
+  ].join("\n"));
+  // Markdown is returned as stored, not JSON-escaped.
+  assert.ok(text.includes(design));
+  assert.doesNotMatch(text, /\\n/);
+});
+
+test("a single document renders as one block and nothing else", async () => {
+  const e = env();
+  const voice = await e.CONTENT.get("skills/voice.md").then(o => o.text());
+  const found = await readContent(e, { ids: ["skills/voice.md"] });
+  assert.equal(renderDocuments(found.documents), `<document id="skills/voice.md" kind="skills">\n${voice}</document>`);
 });
 
 test("the instructions do not name a person or this deployment", () => {

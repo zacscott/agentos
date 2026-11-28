@@ -8,7 +8,7 @@ read-only tools:
 
 | Tool | Arguments | |
 |---|---|---|
-| `brief` | — | Return the entry document, unchanged, followed by a catalogue of readable documents. |
+| `brief` | — | Return the entry document, unchanged, followed by a catalogue of readable documents and the documents the entry names. |
 | `read` | `ids` | Return each named document, in one call. |
 
 The bucket is read fresh on every request, so edits take effect immediately.
@@ -41,6 +41,13 @@ followed by each readable document grouped by kind, with its title and
 description. This is a generated listing of what the bucket contains, not a
 rewritten version of the manual.
 
+Documents the entry names as `@reference/...` or `@skills/...` are loaded with
+it, by the same rules `read` uses, and follow the catalogue under
+`## Loaded documents`. The catalogue marks them `(loaded below)`. Use this for
+the material every task needs, so an agent gets it without a second call. To
+point at a document without loading it, write its path in inline code:
+`` `reference/languages/php.md` ``.
+
 ### `read()`
 
 Returns the full Markdown for each id in `ids`, in the order requested, so a
@@ -50,10 +57,24 @@ rule and a skill load together in one call.
 { "ids": ["skills/voice.md", "reference/principles/code-style.md"] }
 ```
 
-Each result is `{id, kind, content}`, or `{id, ok: false, error}` when that id
-is unknown or not under `reference/` or `skills/`. One bad id fails only its
-own entry. Up to 50 ids per call; mentions can add more documents to the
-response.
+The result is plain text: each document's Markdown, exactly as stored, in its
+own `<document>` block, in the order returned.
+
+```text
+<document id="skills/voice.md" kind="skills">
+...
+</document>
+
+<document id="reference/principles/code-style.md" kind="reference">
+...
+</document>
+
+<document id="skills/absent.md" error="no document matched that id"/>
+```
+
+An id that is unknown or not under `reference/` or `skills/` comes back as an
+empty block with `error` set. One bad id fails only its own entry. Up to 50
+ids per call; mentions can add more documents to the response.
 
 A document pulls in another by naming it as `@reference/...` or `@skills/...`
 in its Markdown, so a skill and the principles it depends on load together:
@@ -63,10 +84,10 @@ Read @reference/principles/code-style.md before you start.
 ```
 
 Included documents follow the requested ones, in the order they were first
-named. Each comes back as its own entry with `includedBy` set to the document
+named. Each comes back in its own block with `included_by` set to the document
 that named it, and they are returned once each. Their own mentions are followed
-too. A mention that names a missing document adds an `ok: false` entry and the
-rest still come back.
+too. A mention that names a missing document adds an empty block with `error`
+set and the rest still come back.
 
 A mention inside inline code or a fenced block is an example, not an include,
 so `` `@reference/principles/code-style.md` `` stays literal.

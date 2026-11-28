@@ -58,7 +58,8 @@ export async function listContent(env, kind) {
 
 /**
  * Return the entire entry document unchanged, followed by a catalogue of the
- * readable documents generated from the current bucket.
+ * readable documents generated from the current bucket, then the documents the
+ * entry names as @reference/... or @skills/....
  */
 export async function briefText(env) {
   const entry = env.ENTRY_FILE || "AGENTS.md";
@@ -66,13 +67,17 @@ export async function briefText(env) {
   if (!object) {
     return { ok: false, error: `content bucket is missing ${entry}` };
   }
+  const entryText = await object.text();
 
   const keys = await listContent(env);
   const documents = await Promise.all(keys.map(key => env.CONTENT.get(key)));
   const sections = Object.fromEntries(KINDS.map(kind => [kind, []]));
+  const texts = new Map();
 
   for (let i = 0; i < keys.length; i++) {
     const text = documents[i] ? await documents[i].text() : null;
+    if (text === null) continue;
+    texts.set(keys[i], text);
     if (!text) continue;
     const kind = keys[i].split("/")[0];
     const meta = contentMeta(text);
@@ -83,14 +88,34 @@ export async function briefText(env) {
     });
   }
 
-  const lines = [await object.text(), "", "---", "", "## Available documents"];
+  // The entry can name documents as @reference/... or @skills/.... The manual
+  // always wants these loaded, so brief loads them with the same rules as
+  // read. An agent then gets them without a second call.
+  const included = [{ id: entry, ok: true, content: entryText }];
+  await followMentions(included, new Set(), async path => texts.get(path) ?? null);
+  included.shift();
+  const loaded = new Set(included.filter(document => document.ok).map(document => document.id));
+
+  const lines = [entryText, "", "---", "", "## Available documents"];
   for (const kind of KINDS) {
     if (!sections[kind].length) continue;
     lines.push("", `### ${kind}`, "");
     for (const document of sections[kind]) {
       const description = document.description ? ` — ${document.description}` : "";
-      lines.push(`- \`${document.id}\` — ${document.title}${description}`);
+      const note = loaded.has(document.id) ? " (loaded below)" : "";
+      lines.push(`- \`${document.id}\` — ${document.title}${description}${note}`);
     }
+  }
+
+  if (included.length) {
+    lines.push(
+      "",
+      "---",
+      "",
+      "## Loaded documents",
+      "",
+      renderDocuments(included)
+    );
   }
 
   return { ok: true, id: entry, content: lines.join("\n") };
@@ -141,6 +166,78 @@ function mentionedIds(text) {
 }
 
 /**
+ * Walk the growing list, so each included document's own mentions are followed
+ * too. An id already returned is skipped, which also stops cycles. `load`
+ * resolves an id to its Markdown, or null when there is no such document.
+ */
+async function followMentions(documents, returned, load) {
+  for (let i = 0; i < documents.length; i++) {
+    const source = documents[i];
+    if (!source.ok) continue;
+
+    const mentioned = [];
+    for (const path of mentionedIds(source.content)) {
+      if (returned.has(path)) continue;
+      returned.add(path);
+      mentioned.push(path);
+    }
+
+    const added = await Promise.all(mentioned.map(load));
+    for (let j = 0; j < mentioned.length; j++) {
+      const path = mentioned[j];
+      const content = added[j];
+      if (content === null) {
+        documents.push({
+          id: path,
+          ok: false,
+          error: "no document matched that id",
+          includedBy: source.id
+        });
+        continue;
+      }
+      documents.push({
+        id: path,
+        ok: true,
+        kind: path.split("/")[0],
+        content,
+        includedBy: source.id
+      });
+    }
+  }
+}
+
+/**
+ * Render each document as a <document> block of plain text, exactly as
+ * stored, in the order returned.
+ *
+ *   <document id="skills/writing.md" kind="skills">
+ *   ...
+ *   </document>
+ *
+ *   <document id="reference/principles/code-style.md" kind="reference" included_by="skills/writing.md">
+ *   ...
+ *   </document>
+ *
+ *   <document id="skills/absent.md" error="no document matched that id"/>
+ *
+ * Markdown is not wrapped in JSON, which would escape every newline and quote.
+ */
+export function renderDocuments(documents) {
+  const attribute = value => String(value).replace(/\s+/g, " ").replace(/"/g, "'").slice(0, 200);
+
+  return documents
+    .map(document => {
+      const via = document.includedBy ? ` included_by="${attribute(document.includedBy)}"` : "";
+      const id = `id="${attribute(document.id)}"`;
+      if (!document.ok) return `<document ${id}${via} error="${attribute(document.error)}"/>`;
+
+      const content = document.content.endsWith("\n") ? document.content.slice(0, -1) : document.content;
+      return [`<document ${id} kind="${document.kind}"${via}>`, content, "</document>"].join("\n");
+    })
+    .join("\n\n");
+}
+
+/**
  * Read several documents in one call: `{ ids: [...] }` returns one entry per id
  * in request order, so an agent can load a rule and a skill together. A missing
  * or malformed id fails only its own entry; the rest still come back.
@@ -180,42 +277,7 @@ export async function readContent(env, { id, ids } = {}) {
     documents.push({ id: path, ok: true, kind: path.split("/")[0], content });
   }
 
-  // Walk the growing list, so each included document's own mentions are followed
-  // too. An id already returned is skipped, which also stops cycles.
-  const returned = new Set(keyed);
-  for (let i = 0; i < documents.length; i++) {
-    const source = documents[i];
-    if (!source.ok) continue;
-
-    const mentioned = [];
-    for (const path of mentionedIds(source.content)) {
-      if (returned.has(path)) continue;
-      returned.add(path);
-      mentioned.push(path);
-    }
-
-    const added = await Promise.all(mentioned.map(path => loadDocument(env, known, path)));
-    for (let j = 0; j < mentioned.length; j++) {
-      const path = mentioned[j];
-      const content = added[j];
-      if (content === null) {
-        documents.push({
-          id: path,
-          ok: false,
-          error: "no document matched that id",
-          includedBy: source.id
-        });
-        continue;
-      }
-      documents.push({
-        id: path,
-        ok: true,
-        kind: path.split("/")[0],
-        content,
-        includedBy: source.id
-      });
-    }
-  }
+  await followMentions(documents, new Set(keyed), path => loadDocument(env, known, path));
 
   return { ok: true, documents };
 }
