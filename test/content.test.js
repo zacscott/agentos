@@ -132,18 +132,24 @@ test("brief loads the documents the entry names, and their mentions", async () =
   assert.match(result.content, /<document id="skills\/writing\.md" kind="skills" included_by="skills\/voice\.md">/);
   assert.doesNotMatch(result.content, /Returned \d+ document/);
   assert.ok(result.content.includes(`<document id="skills/voice.md" kind="skills" included_by="AGENTS.md">\n${voice}</document>`));
-  assert.match(result.content, /skills\/voice\.md` — Voice — How to write as Zac \(loaded below\)/);
+  assert.match(result.content, /## Loaded documents\n\nThese are already in your context\. Do not pass them to read\.\n\n<document /);
   // A path in inline code is a pointer, not an include.
   assert.doesNotMatch(result.content, /<document id="reference\/languages\/php\.md"/);
-  assert.doesNotMatch(result.content, /php\.md` — PHP — PHP style and tooling \(loaded below\)/);
-  // The catalogue still comes before the loaded documents.
-  assert.ok(result.content.indexOf("## Available documents") < result.content.indexOf("## Loaded documents"));
+  // Loaded documents follow the entry; the catalogue lists only what is left to read.
+  const catalogue = result.content.slice(result.content.indexOf("## Available documents"));
+  assert.ok(result.content.indexOf("## Loaded documents") < result.content.indexOf("## Available documents"));
+  assert.match(catalogue, /`reference\/languages\/php\.md` — PHP — PHP style and tooling/);
+  assert.match(catalogue, /`reference\/principles\/code-design\.md`/);
+  assert.doesNotMatch(catalogue, /skills\/voice\.md/);
+  assert.doesNotMatch(catalogue, /skills\/writing\.md/);
+  // Both skills are loaded, so the catalogue has no skills section.
+  assert.doesNotMatch(catalogue, /### skills/);
 });
 
 test("brief has no loaded section when the entry names no documents", async () => {
   const result = await briefText(env());
   assert.doesNotMatch(result.content, /## Loaded documents/);
-  assert.doesNotMatch(result.content, /loaded below/);
+  assert.doesNotMatch(result.content, /already in your context/);
 });
 
 test("brief reports an entry mention that does not exist", async () => {
@@ -153,8 +159,8 @@ test("brief reports an entry mention that does not exist", async () => {
   const result = await briefText(e);
 
   assert.equal(result.ok, true);
-  assert.ok(result.content.endsWith(
-    '## Loaded documents\n\n<document id="skills/absent.md" included_by="AGENTS.md" error="no document matched that id"/>'
+  assert.ok(result.content.includes(
+    '<document id="skills/absent.md" included_by="AGENTS.md" error="no document matched that id"/>\n\n---\n\n## Available documents'
   ));
 });
 

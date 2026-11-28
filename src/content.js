@@ -57,9 +57,9 @@ export async function listContent(env, kind) {
 }
 
 /**
- * Return the entire entry document unchanged, followed by a catalogue of the
- * readable documents generated from the current bucket, then the documents the
- * entry names as @reference/... or @skills/....
+ * Return the entire entry document unchanged, followed by the documents the
+ * entry names as @reference/... or @skills/..., then a catalogue of the other
+ * readable documents generated from the current bucket.
  */
 export async function briefText(env) {
   const entry = env.ENTRY_FILE || "AGENTS.md";
@@ -96,17 +96,10 @@ export async function briefText(env) {
   included.shift();
   const loaded = new Set(included.filter(document => document.ok).map(document => document.id));
 
-  const lines = [entryText, "", "---", "", "## Available documents"];
-  for (const kind of KINDS) {
-    if (!sections[kind].length) continue;
-    lines.push("", `### ${kind}`, "");
-    for (const document of sections[kind]) {
-      const description = document.description ? ` — ${document.description}` : "";
-      const note = loaded.has(document.id) ? " (loaded below)" : "";
-      lines.push(`- \`${document.id}\` — ${document.title}${description}${note}`);
-    }
-  }
-
+  // Loaded documents come straight after the entry that names them, and are
+  // left out of the catalogue: the catalogue is what is still left to read, so
+  // an agent has no reason to ask for something it has just been given.
+  const lines = [entryText];
   if (included.length) {
     lines.push(
       "",
@@ -114,8 +107,21 @@ export async function briefText(env) {
       "",
       "## Loaded documents",
       "",
+      "These are already in your context. Do not pass them to read.",
+      "",
       renderDocuments(included)
     );
+  }
+
+  lines.push("", "---", "", "## Available documents");
+  for (const kind of KINDS) {
+    const unread = sections[kind].filter(document => !loaded.has(document.id));
+    if (!unread.length) continue;
+    lines.push("", `### ${kind}`, "");
+    for (const document of unread) {
+      const description = document.description ? ` — ${document.description}` : "";
+      lines.push(`- \`${document.id}\` — ${document.title}${description}`);
+    }
   }
 
   return { ok: true, id: entry, content: lines.join("\n") };

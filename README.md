@@ -8,7 +8,7 @@ read-only tools:
 
 | Tool | Arguments | |
 |---|---|---|
-| `brief` | — | Return the entry document, unchanged, followed by a catalogue of readable documents and the documents the entry names. |
+| `brief` | — | Return the entry document, unchanged, followed by the documents the entry names and a catalogue of the other readable documents. |
 | `read` | `ids` | Return each named document, in one call. |
 
 The bucket is read fresh on every request, so edits take effect immediately.
@@ -42,11 +42,15 @@ description. This is a generated listing of what the bucket contains, not a
 rewritten version of the manual.
 
 Documents the entry names as `@reference/...` or `@skills/...` are loaded with
-it, by the same rules `read` uses, and follow the catalogue under
-`## Loaded documents`. The catalogue marks them `(loaded below)`. Use this for
-the material every task needs, so an agent gets it without a second call. To
-point at a document without loading it, write its path in inline code:
-`` `reference/languages/php.md` ``.
+it, by the same rules `read` uses. They come straight after the entry under
+`## Loaded documents` and are left out of the catalogue, which lists only what
+is still left to read. Use this for the material every task needs, so an agent
+gets it without a second call. To point at a document without loading it, write
+its path in inline code: `` `reference/languages/php.md` ``.
+
+Word the entry to match: a loaded document is already in context, so say
+"follow @reference/principles/x.md", not "read" or "load" it, or an agent may
+ask for it again.
 
 ### `read()`
 

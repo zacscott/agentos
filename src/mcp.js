@@ -18,7 +18,7 @@ export function instructions() {
 
 If the operating rules are already in your context, do not call brief again.
 
-Otherwise, call brief before project work. It returns the operating manual, the documents it can read, and any documents the manual names, already loaded. Call read once with every further document you need, rather than one call per file. Do not invent document ids; brief lists them, and do not read a document brief has already loaded.
+Otherwise, call brief before project work. It returns the operating manual, the documents the manual names, already loaded, and a list of the other documents you can read. A document brief has loaded is in your context: never pass it to read, even when the manual tells you to use it. Call read only for documents from that list, once, with every one you need, rather than one call per file. Do not invent document ids.
 
 A document can name another as @reference/... or @skills/... in its text. read returns those documents in the same call, so one call loads a document and what it depends on. read gives each document in its own <document id="..."> block; an included document also carries included_by, naming the document that asked for it, and an id that could not be read carries error.`;
 }
@@ -35,7 +35,7 @@ const asText = body => ({
 
 function buildServer(env) {
   const server = new McpServer(
-    { name: "agentos", version: "2.3.0" },
+    { name: "agentos", version: "2.3.1" },
     { instructions: instructions() }
   );
 
@@ -43,7 +43,7 @@ function buildServer(env) {
     "brief",
     {
       description:
-        "Return the operating manual, the documents available to read, and the documents the manual names, already loaded. Call before project work unless the rules are already in your context.",
+        "Return the operating manual, the documents the manual names, already loaded, and a list of the other documents available to read. Call before project work unless the rules are already in your context.",
       inputSchema: {}
     },
     async () => asText(await briefText(env))
@@ -53,7 +53,7 @@ function buildServer(env) {
     "read",
     {
       description:
-        "Return the documents you name, in one call. Pass every reference and skill you need together rather than calling once per file. A document that names another as @reference/... or @skills/... pulls it in; those come back after the requested documents, and their own mentions are followed too. Each document's Markdown comes back in its own <document id=\"...\"> block, with included_by on the ones you did not ask for. An id that does not exist comes back as an empty block with error set, and the rest of the batch still comes back.",
+        "Return the documents you name, in one call. Never ask for a document brief already returned under Loaded documents: it is in your context. Pass every reference and skill you need together rather than calling once per file. A document that names another as @reference/... or @skills/... pulls it in; those come back after the requested documents, and their own mentions are followed too. Each document's Markdown comes back in its own <document id=\"...\"> block, with included_by on the ones you did not ask for. An id that does not exist comes back as an empty block with error set, and the rest of the batch still comes back.",
       inputSchema: {
         ids: z
           .array(z.string())
