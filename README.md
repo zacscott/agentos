@@ -112,7 +112,26 @@ so `` `@reference/principles/code-style.md` `` stays literal.
 3. `npm install && npx wrangler deploy`
 4. Add one Worker secret per client, named `API_KEY_<CLIENT>`, e.g.
    `API_KEY_CLAUDE`. The token is that client's bearer credential.
-5. Point an MCP client at `https://<worker>/mcp`.
+5. Point an MCP client at `https://<worker>/mcp`, sending the token as
+   `Authorization: Bearer <token>`. For Claude Code:
+
+   ```sh
+   claude mcp add --transport http agentos https://<worker>/mcp \
+     --header "Authorization: Bearer <token>"
+   ```
+
+### Clients that cannot send headers
+
+Some clients, such as claude.ai custom connectors, take only a URL. Give those
+the token as the last path segment instead:
+
+```text
+https://<worker>/mcp/<token>
+```
+
+In claude.ai, add it under Settings → Connectors → Add custom connector, and
+leave the OAuth fields empty. Give it its own key (e.g. `API_KEY_CLAUDEAI`) so
+it can be revoked alone, and prefer a URL-safe token: `openssl rand -hex 32`.
 
 Enable the `workers.dev` URL for testing, or attach a custom domain.
 
@@ -138,6 +157,11 @@ Every route except `/health` requires a bearer token. The service is
 read-only and does not follow redirects or accept arbitrary paths.
 
 The bucket remains private; agents never get direct public access to it.
+
+A token in the path makes the URL itself the credential. It shows up wherever
+the URL does, including the Worker's invocation logs, so treat the URL as a
+secret and rotate that client's `API_KEY_*` if it leaks. Use the header form
+wherever the client supports it.
 
 All authenticated clients can read every document. If you need per-client
 permission boundaries, treat them as separate deployments until the service
