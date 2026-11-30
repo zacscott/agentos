@@ -69,11 +69,17 @@ export default {
     try {
       if (url.pathname === "/health") return json({ ok: true, service: "agentos" });
 
+      // Unknown paths 404 before the auth check. MCP clients probe the OAuth
+      // discovery paths (/.well-known/oauth-*) first; a 401 there tells them
+      // to start an OAuth flow this server does not have, and they give up.
+      if (url.pathname !== "/mcp" && !url.pathname.startsWith("/mcp/")) {
+        return json({ ok: false, error: "not found" }, 404);
+      }
+
       if (!authenticate(presentedToken(request, url), env)) {
         return json({ ok: false, error: "unauthorised" }, 401);
       }
 
-      if (url.pathname !== "/mcp" && !url.pathname.startsWith("/mcp/")) return json({ ok: false, error: "not found" }, 404);
       if (request.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
 
       return handleMcp(request, env);

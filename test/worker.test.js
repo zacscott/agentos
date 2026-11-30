@@ -30,7 +30,14 @@ test("token in the path authenticates /mcp/<token>", async () => {
   assert.equal(await status("/mcp/%E0%A4%A"), 401);
 });
 
-test("a path token does not open other routes", async () => {
-  assert.equal(await status(`/other/${TOKEN}`), 401);
+test("unknown paths 404 with or without a token", async () => {
+  assert.equal(await status(`/other/${TOKEN}`), 404);
   assert.equal(await status(`/other`, { Authorization: `Bearer ${TOKEN}` }), 404);
+});
+
+// A 401 on OAuth discovery makes MCP clients (claude.ai) attempt OAuth and fail.
+test("OAuth discovery paths 404 rather than 401", async () => {
+  assert.equal(await status("/.well-known/oauth-protected-resource"), 404);
+  assert.equal(await status(`/.well-known/oauth-protected-resource/mcp/${TOKEN}`), 404);
+  assert.equal(await status("/.well-known/oauth-authorization-server"), 404);
 });
